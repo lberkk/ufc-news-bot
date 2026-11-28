@@ -2,11 +2,17 @@
 import hashlib
 import io
 import re
+import time
 
 import requests
 from PIL import Image
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; ufc-news-bot/1.0)"}
+BROWSER = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0 Safari/537.36",
+    "Accept": "image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5",
+}
 MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -21,6 +27,29 @@ def _og_image(page_url):
         if m:
             return m.group(1)
     return None
+
+def _download(url, referer):
+    """(raw_bytes, PIL.Image) döner; olmazsa (None, None).
+    Bazı CDN'ler (Cloudflare) GitHub Actions IP'lerine zaman zaman görsel yerine HTML döndürür;
+    bu yüzden tarayıcı başlıklarıyla birkaç kez yeniden denenir."""
+    attempts = [UA, BROWSER | {"Referer": referer}, BROWSER | {"Referer": referer}]
+    for i, headers in enumerate(attempts):
+        if i:
+            time.sleep(2 * i)
+        try:
+            r = requests.get(url, headers=headers, timeout=30)
+        except requests.RequestException as exc:
+            print(f"[image] indirilemedi (deneme {i + 1}/{len(attempts)}): {exc}")
+            continue
+        try:
+            img = Image.open(io.BytesIO(r.content))
+            img.load()
+            return r.content, img
+        except Exception as exc:
+            print(f"[image] görsel değil (deneme {i + 1}/{len(attempts)}): HTTP {r.status_code}, "
+                  f"{r.headers.get('content-type')}, {len(r.content)} bayt, başı: {r.content[:80]!r} ({exc})")
+    return None, None
+
 
 def find_url(item):
     """Haberin görsel adresi: feed'deki görsel, yoksa sayfanın og:image etiketi."""
@@ -37,12 +66,8 @@ def prepare(item, cfg, store):
     if not url:
         return None, None
     item["image"] = url
-    try:
-        raw = requests.get(url, headers=UA, timeout=30).content
-        img = Image.open(io.BytesIO(raw))
-        img.load()
-    except Exception as exc:
-        print(f"[image] indirilemedi: {exc}")
+    raw, img = _download(url, item["link"])
+    if img is None:
         return None, None
     digest = hashlib.sha256(raw).hexdigest()
     if store.image_hash_count(digest) >= 3:  # site logosu / varsayılan kapak
