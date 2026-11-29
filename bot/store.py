@@ -33,7 +33,7 @@ NEW_COLUMNS = {
     "fighters": "TEXT", "app_status": "TEXT", "video_url": "TEXT", "tg_status": "TEXT",
 }
 # tweets tablosuna sonradan eklenen sütunlar.
-NEW_TWEET_COLUMNS = {"video_url": "TEXT"}
+NEW_TWEET_COLUMNS = {"video_url": "TEXT", "media_width": "INTEGER", "media_height": "INTEGER"}
 # status: filtered | duplicate | skipped | queued (X sırasında) | posted | draft
 ACCEPTED = "('queued','posted','draft')"
 
@@ -156,9 +156,11 @@ class Store:
         """Yeni okunan gönderileri LLM sırasına ekler (aynı kimlik ikinci kez eklenmez)."""
         self.db.executemany(
             "INSERT OR IGNORE INTO tweets (tweet_id, tweet_url, author_name, author_username, text, "
-            "created_at, media_type, media_url, video_url, seen_at, status) VALUES (?,?,?,?,?,?,?,?,?,?,'pending')",
+            "created_at, media_type, media_url, video_url, media_width, media_height, seen_at, status) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
             [(t["tweet_id"], t["tweet_url"], t["author_name"], t["author_username"], t["text"],
-              t["created_at"], t["media_type"], t["media_url"], t.get("video_url"), time.time()) for t in tweets],
+              t["created_at"], t["media_type"], t["media_url"], t.get("video_url"),
+              t.get("media_width"), t.get("media_height"), time.time()) for t in tweets],
         )
         self.db.commit()
 

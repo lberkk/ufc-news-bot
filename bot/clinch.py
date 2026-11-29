@@ -49,6 +49,8 @@ def _tweet_payload(row):
         "media_type": row["media_type"] or "none",
         "media_url": row["media_url"],
         "video_url": row.get("video_url"),
+        "media_width": row.get("media_width"),
+        "media_height": row.get("media_height"),
         "fighter_names": json.loads(row["fighters"] or "[]"),
     }
 

@@ -37,17 +37,18 @@ def _video_url(media):
 
 
 def _media(tweet, media_by_key):
-    """(media_type, media_url, video_url). Fotoğrafta görselin url'i; video/GIF'te media_url
-    kapak görseli, video_url oynatılacak adres."""
+    """Uygulamanın medya alanları. Fotoğrafta media_url görselin kendisi; video/GIF'te media_url
+    kapak görseli, video_url oynatılacak adres. media_width/height: piksel boyutu (yoksa None)."""
     for key in (tweet.get("attachments") or {}).get("media_keys") or []:
         m = media_by_key.get(key) or {}
+        size = {"media_width": m.get("width"), "media_height": m.get("height")}
         if m.get("type") == "photo" and m.get("url"):
-            return "photo", m["url"], None
+            return {"media_type": "photo", "media_url": m["url"], "video_url": None, **size}
         if m.get("type") in ("video", "animated_gif"):
             video = _video_url(m)
             if m.get("preview_image_url") or video:
-                return "video", m.get("preview_image_url"), video
-    return "none", None, None
+                return {"media_type": "video", "media_url": m.get("preview_image_url"), "video_url": video, **size}
+    return {"media_type": "none", "media_url": None, "video_url": None, "media_width": None, "media_height": None}
 
 
 def fetch_avatar(account, session=None):
@@ -71,7 +72,7 @@ def fetch(account, since_id, cfg, session=None):
         "max_results": max(10, min(100, cfg.get("max_results", 20))),
         "tweet.fields": "created_at,attachments,note_tweet",
         "expansions": "attachments.media_keys",
-        "media.fields": "type,url,preview_image_url,variants",
+        "media.fields": "type,url,preview_image_url,variants,width,height",
     }
     if since_id:
         params["since_id"] = since_id
@@ -87,7 +88,6 @@ def fetch(account, since_id, cfg, session=None):
     media_by_key = {m["media_key"]: m for m in (body.get("includes") or {}).get("media") or []}
     tweets = []
     for t in reversed(data):  # API yeniden eskiye döner
-        media_type, media_url, video_url = _media(t, media_by_key)
         created = datetime.fromisoformat(t["created_at"].replace("Z", "+00:00"))
         tweets.append({
             "tweet_id": t["id"],
@@ -96,9 +96,7 @@ def fetch(account, since_id, cfg, session=None):
             "author_username": account["username"],
             "text": clean((t.get("note_tweet") or {}).get("text") or t.get("text")),
             "created_at": created.timestamp(),
-            "media_type": media_type,
-            "media_url": media_url,
-            "video_url": video_url,
+            **_media(t, media_by_key),
         })
     newest = (body.get("meta") or {}).get("newest_id") or since_id
     return tweets, newest
