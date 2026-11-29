@@ -32,6 +32,8 @@ NEW_COLUMNS = {
     "ai_title": "TEXT", "ai_summary": "TEXT", "ai_title_en": "TEXT", "ai_summary_en": "TEXT",
     "fighters": "TEXT", "app_status": "TEXT", "video_url": "TEXT", "tg_status": "TEXT",
 }
+# tweets tablosuna sonradan eklenen sütunlar.
+NEW_TWEET_COLUMNS = {"video_url": "TEXT"}
 # status: filtered | duplicate | skipped | queued (X sırasında) | posted | draft
 ACCEPTED = "('queued','posted','draft')"
 
@@ -49,6 +51,10 @@ class Store:
         for name, kind in NEW_COLUMNS.items():
             if name not in have:
                 self.db.execute(f"ALTER TABLE items ADD COLUMN {name} {kind}")
+        have = {r["name"] for r in self.db.execute("PRAGMA table_info(tweets)")}
+        for name, kind in NEW_TWEET_COLUMNS.items():
+            if name not in have:
+                self.db.execute(f"ALTER TABLE tweets ADD COLUMN {name} {kind}")
         self.db.commit()
 
     def seen(self, link):
@@ -150,9 +156,9 @@ class Store:
         """Yeni okunan gönderileri LLM sırasına ekler (aynı kimlik ikinci kez eklenmez)."""
         self.db.executemany(
             "INSERT OR IGNORE INTO tweets (tweet_id, tweet_url, author_name, author_username, text, "
-            "created_at, media_type, media_url, seen_at, status) VALUES (?,?,?,?,?,?,?,?,?,'pending')",
+            "created_at, media_type, media_url, video_url, seen_at, status) VALUES (?,?,?,?,?,?,?,?,?,?,'pending')",
             [(t["tweet_id"], t["tweet_url"], t["author_name"], t["author_username"], t["text"],
-              t["created_at"], t["media_type"], t["media_url"], time.time()) for t in tweets],
+              t["created_at"], t["media_type"], t["media_url"], t.get("video_url"), time.time()) for t in tweets],
         )
         self.db.commit()
 
