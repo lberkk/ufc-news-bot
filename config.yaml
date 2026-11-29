@@ -46,6 +46,8 @@ x_feed:
       name: Fight Digitale
     - username: kimurasport
       name: Kimura Sport
+    - username: ChampRDS
+      name: Championship Rounds
   max_results: 20 # hesap başına koşuda okunacak en fazla gönderi (10-100)
   max_process_per_run: 20 # koşu başına LLM ile yazılacak en fazla gönderi
   dedup_minutes: 60 # bu sürede aynı dövüşçülerle işlenmiş haber/gönderi varsa elenir
