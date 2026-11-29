@@ -37,6 +37,17 @@ def _media(tweet, media_by_key):
     return "none", None
 
 
+def fetch_avatar(account, session=None):
+    """Hesabın profil fotoğrafının adresi (400x400). Kullanıcı okuması: istek başına $0.010."""
+    session = session or publish._session()
+    r = session.get(f"{API}/users/by/username/{account['username']}",
+                    params={"user.fields": "profile_image_url"}, timeout=30)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+    url = ((r.json().get("data") or {}).get("profile_image_url") or "").strip()
+    return url.replace("_normal.", "_400x400.") or None
+
+
 def fetch(account, since_id, cfg, session=None):
     """Hesabın since_id'den sonraki gönderilerini eskiden yeniye döner.
 

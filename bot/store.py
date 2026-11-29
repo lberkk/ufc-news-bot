@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS tweets (
     ai_title TEXT, ai_summary TEXT, ai_title_en TEXT, ai_summary_en TEXT, fighters TEXT,
     app_status TEXT
 );
--- Hesap başına en son okunan gönderi kimliği (since_id).
+-- Hesap başına: en son okunan gönderi kimliği (since_id:<hesap>), profil fotoğrafı (avatar:<hesap>)
+-- ve fotoğrafın en son okunduğu zaman (avatar_at:<hesap>).
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 """
 # Sonradan eklenen sütunlar; eski state.db'ye otomatik eklenir.
@@ -182,8 +183,11 @@ class Store:
         return {s for s in sets if s}
 
     def tweets_app_pending(self, limit):
+        """Uygulamaya gönderilecek gönderiler; hesabın kayıtlı profil fotoğrafıyla birlikte."""
         rows = self.db.execute(
-            "SELECT * FROM tweets WHERE status='ok' AND app_status IS NULL ORDER BY created_at LIMIT ?",
+            "SELECT t.*, kv.value AS author_avatar_url FROM tweets t "
+            "LEFT JOIN kv ON kv.key = 'avatar:' || t.author_username "
+            "WHERE t.status='ok' AND t.app_status IS NULL ORDER BY t.created_at LIMIT ?",
             (limit,))
         return [dict(r) for r in rows]
 

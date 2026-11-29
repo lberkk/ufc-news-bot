@@ -40,6 +40,7 @@ def _tweet_payload(row):
         "tweet_url": row["tweet_url"],
         "author_name": row["author_name"],
         "author_username": row["author_username"],
+        "author_avatar_url": row.get("author_avatar_url"),
         "ai_title_tr": row["ai_title"],
         "ai_summary_tr": row["ai_summary"],
         "ai_title_en": row["ai_title_en"],

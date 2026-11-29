@@ -47,12 +47,30 @@ def process_new(cfg, db, fetched):
                 print(f"[xvideo] {video}")
 
 
+def refresh_avatar(account, xf, db):
+    """Hesabın profil fotoğrafını avatar_refresh_days günde bir okur (yeni hesapta hemen)."""
+    user = account["username"]
+    last = float(db.get_kv(f"avatar_at:{user}") or 0)
+    if time.time() - last < xf.get("avatar_refresh_days", 30) * 86400:
+        return
+    try:
+        url = xfeed.fetch_avatar(account)
+    except Exception as exc:  # okunamazsa eski adres kalır, sonraki koşuda yeniden denenir
+        print(f"[xfeed] @{user} profil fotoğrafı okunamadı: {exc}")
+        return
+    if url:
+        db.set_kv(f"avatar:{user}", url)
+    db.set_kv(f"avatar_at:{user}", str(time.time()))
+    print(f"[xfeed] @{user} profil fotoğrafı güncellendi.")
+
+
 def process_x_feed(cfg, db):
     """X hesaplarının yeni gönderilerini okur, LLM ile yazar; yalnızca uygulamaya gider."""
     xf = cfg.get("x_feed", {})
     if not xf.get("enabled"):
         return
     for account in xf.get("accounts", []):
+        refresh_avatar(account, xf, db)
         key = f"since_id:{account['username']}"
         try:
             tweets, newest = xfeed.fetch(account, db.get_kv(key), xf)
