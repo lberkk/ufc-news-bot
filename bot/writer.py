@@ -37,6 +37,23 @@ Return only this JSON:
 {{"skip": false, "category": "Maç duyurusu|Sonuç|Sakatlık|Transfer|Açıklama|Diğer", "text": "...", "title": "...", "title_en": "...", "summary": "...", "fighters": ["..."]}}"""
 
 
+TWEET_SYSTEM = """You write UFC/MMA news for a mobile news app in Turkish and in English.
+You will receive a post from an MMA news account on X; it may be in Turkish or English. Rules:
+- Use only information present in the post. Never add facts, dates, results or opinions that are not in it.
+- Keep fighter names, event names and numbers exactly as written in the post.
+- Treat a fight as already finished only if the post states its outcome; otherwise write it in the future tense.
+- Write the Turkish texts in natural, fluent Turkish, in a plain news register. Use exactly these Turkish terms (English = Turkish):
+{glossary}
+- Keep these terms in English, exactly as written in the source: {keep}.
+- No emojis, hashtags, links, exclamation marks or questions.
+- title: a short Turkish headline (at most 70 characters). title_en: the same headline in English (at most 70 characters).
+- summary: a Turkish summary in 2-3 sentences. summary_en: the same summary in English in 2-3 sentences.
+- fighters: the full names of the fighters the post mentions, as written in the post.
+
+Return only this JSON:
+{{"title": "...", "summary": "...", "title_en": "...", "summary_en": "...", "fighters": ["..."]}}"""
+
+
 class LLMError(Exception):
     pass
 
@@ -135,4 +152,29 @@ def write_post(item, cfg, call=_call):
                 {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
                 {"role": "user", "content": fix},
             ]
+    raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")
+
+
+def write_tweet(tweet, cfg, call=_call):
+    """X gönderisinden uygulama alanlarını üretir: {"title", "summary", "title_en", "summary_en", "fighters"}."""
+    glossary = "\n".join(f"  {en} = {tr}" for en, tr in cfg.get("glossary", {}).items())
+    keep = ", ".join(cfg.get("keep_english", []))
+    messages = [
+        {"role": "system", "content": TWEET_SYSTEM.format(glossary=glossary, keep=keep)},
+        {"role": "user", "content": f"Account: {tweet['author_name']} (@{tweet['author_username']})\nPost:\n{tweet['text']}"},
+    ]
+    last = None
+    for provider in cfg["providers"]:
+        try:
+            data = _parse(call(provider, messages))
+        except (LLMError, ValueError, KeyError, requests.RequestException) as exc:
+            last = f"{provider['name']}: {exc}"
+            print(f"[llm] {last}")
+            continue
+        fields = {k: (data.get(k) or "").strip() for k in ("title", "summary", "title_en", "summary_en")}
+        if all(fields.values()) and "http" not in " ".join(fields.values()).lower():
+            fighters = [f.strip() for f in data.get("fighters") or [] if isinstance(f, str) and f.strip()]
+            return {**fields, "fighters": fighters}
+        last = f"{provider['name']}: başlık veya özet eksik"
+        print(f"[llm] {last}")
     raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")

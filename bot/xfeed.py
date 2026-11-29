@@ -1,0 +1,76 @@
+"""Belirlenen X hesaplarının yeni gönderilerini okur (yalnızca uygulamaya gider).
+
+Ücret: X API okunan her gönderi için ücret alır. since_id sayesinde her gönderi bir kez okunur.
+Kullanıcı bilgisi (author_id expansion) istenmez; o da ayrıca ücretlidir. Hesap adı config'ten gelir.
+"""
+import re
+from datetime import datetime, timedelta, timezone
+
+from bot import publish
+
+API = "https://api.x.com/2"
+
+
+def _clean(text):
+    """t.co linklerini ve fazla boşlukları temizler."""
+    text = re.sub(r"https?://t\.co/\S+", "", text or "")
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def _media(tweet, media_by_key):
+    """Uygulama kuralı: fotoğrafta görselin url'i, video/GIF'te kapak görseli (ham .mp4 değil)."""
+    for key in (tweet.get("attachments") or {}).get("media_keys") or []:
+        m = media_by_key.get(key) or {}
+        if m.get("type") == "photo" and m.get("url"):
+            return "photo", m["url"]
+        if m.get("type") in ("video", "animated_gif") and m.get("preview_image_url"):
+            return "video", m["preview_image_url"]
+    return "none", None
+
+
+def fetch(account, since_id, cfg, session=None):
+    """Hesabın since_id'den sonraki gönderilerini eskiden yeniye döner.
+
+    (tweets, newest_id) döner; yeni gönderi yoksa ([], since_id).
+    """
+    params = {
+        "query": f"from:{account['username']} -is:retweet -is:reply",
+        "max_results": max(10, min(100, cfg.get("max_results", 20))),
+        "tweet.fields": "created_at,attachments,note_tweet",
+        "expansions": "attachments.media_keys",
+        "media.fields": "type,url,preview_image_url",
+    }
+    if since_id:
+        params["since_id"] = since_id
+    else:  # ilk okuma: geçmiş haftayı değil yalnızca son birkaç saati al
+        start = datetime.now(timezone.utc) - timedelta(hours=cfg.get("first_run_hours", 2))
+        params["start_time"] = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    session = session or publish._session()
+    r = session.get(f"{API}/tweets/search/recent", params=params, timeout=30)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+    body = r.json()
+    data = body.get("data") or []
+    media_by_key = {m["media_key"]: m for m in (body.get("includes") or {}).get("media") or []}
+    tweets = []
+    for t in reversed(data):  # API yeniden eskiye döner
+        media_type, media_url = _media(t, media_by_key)
+        created = datetime.fromisoformat(t["created_at"].replace("Z", "+00:00"))
+        tweets.append({
+            "tweet_id": t["id"],
+            "tweet_url": f"https://x.com/{account['username']}/status/{t['id']}",
+            "author_name": account["name"],
+            "author_username": account["username"],
+            "text": _clean((t.get("note_tweet") or {}).get("text") or t.get("text")),
+            "created_at": created.timestamp(),
+            "media_type": media_type,
+            "media_url": media_url,
+        })
+    newest = (body.get("meta") or {}).get("newest_id") or since_id
+    return tweets, newest
+
+
+def is_duplicate(fighters, recent_sets):
+    """Aynı dövüşçü listesiyle yakın zamanda işlenmiş bir haber/gönderi varsa True."""
+    key = frozenset(f.lower() for f in fighters)
+    return bool(key) and key in recent_sets

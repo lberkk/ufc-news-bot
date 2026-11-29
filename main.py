@@ -5,7 +5,7 @@ from datetime import datetime
 
 import yaml
 
-from bot import clinch, feeds, images, publish, store, telegram, writer, xvideo
+from bot import clinch, feeds, images, publish, store, telegram, writer, xfeed, xvideo
 
 
 def process_new(cfg, db, fetched):
@@ -47,6 +47,41 @@ def process_new(cfg, db, fetched):
                 print(f"[xvideo] {video}")
 
 
+def process_x_feed(cfg, db):
+    """X hesaplarının yeni gönderilerini okur, LLM ile yazar; yalnızca uygulamaya gider."""
+    xf = cfg.get("x_feed", {})
+    if not xf.get("enabled"):
+        return
+    for account in xf.get("accounts", []):
+        key = f"since_id:{account['username']}"
+        try:
+            tweets, newest = xfeed.fetch(account, db.get_kv(key), xf)
+        except Exception as exc:  # X okuma hatası diğer adımları durdurmasın
+            print(f"[xfeed] @{account['username']} okunamadı: {exc}")
+            continue
+        db.add_tweets(tweets)
+        if newest:
+            db.set_kv(key, newest)
+        print(f"[xfeed] @{account['username']}: {len(tweets)} yeni gönderi")
+    recent = db.recent_fighter_sets(xf.get("dedup_minutes", 60))
+    for t in db.tweets_pending(xf.get("max_process_per_run", 20)):
+        if not t["text"]:
+            db.set_tweet(t["tweet_id"], "empty")  # yalnızca medya/link; özetlenecek metin yok
+            continue
+        try:
+            result = writer.write_tweet(t, cfg["llm"])
+        except writer.LLMError as exc:
+            print(f"[llm] {exc}")
+            return  # kalanlar sonraki koşuda yeniden denenir (X'ten tekrar okunmaz)
+        if xfeed.is_duplicate(result["fighters"], recent):
+            db.set_tweet(t["tweet_id"], "duplicate", result)
+            print(f"[xfeed] tekrar, elendi: {result['title'][:60]}")
+            continue
+        db.set_tweet(t["tweet_id"], "ok", result)
+        recent.add(frozenset(f.lower() for f in result["fighters"]))
+        print(f"[xfeed] {result['title'][:80]}")
+
+
 def send_to_telegram(cfg, db):
     """Videolu haberlerin metnini ve alıntılanacak X linkini Telegram'a gönderir."""
     tg = cfg.get("telegram", {})
@@ -77,7 +112,14 @@ def send_to_app(cfg, db):
             break  # sunucu hatası; kalanlar sonraki koşuda gönderilir
         db.set_app_status(row["link"], status)
         sent += status == "sent"
-    print(f"[clinch] {sent} haber uygulamaya gönderildi.")
+    tweets = 0
+    for row in db.tweets_app_pending(cfg.get("clinch", {}).get("send_per_run", 20)):
+        status = clinch.send_tweet(row)
+        if status is None:
+            break
+        db.set_tweet_app_status(row["tweet_id"], status)
+        tweets += status == "sent"
+    print(f"[clinch] {sent} haber, {tweets} X gönderisi uygulamaya gönderildi.")
 
 
 def event_windows(cfg):
@@ -143,6 +185,7 @@ def main():
         print("Hiçbir feed'den kayıt gelmedi.")
         sys.exit(1)
     process_new(cfg, db, fetched)
+    process_x_feed(cfg, db)
     send_to_app(cfg, db)
     send_to_telegram(cfg, db)
     post_to_x(cfg, db)

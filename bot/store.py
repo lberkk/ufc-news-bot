@@ -14,6 +14,16 @@ CREATE TABLE IF NOT EXISTS items (
     seen_at REAL, status TEXT, post_text TEXT, image_url TEXT,
     image_hash TEXT, post_id TEXT
 );
+-- X hesaplarından okunan gönderiler (yalnızca uygulamaya gider).
+-- status: pending (LLM bekliyor) | ok | duplicate | empty | error
+CREATE TABLE IF NOT EXISTS tweets (
+    tweet_id TEXT PRIMARY KEY, tweet_url TEXT, author_name TEXT, author_username TEXT,
+    text TEXT, created_at REAL, media_type TEXT, media_url TEXT, seen_at REAL, status TEXT,
+    ai_title TEXT, ai_summary TEXT, ai_title_en TEXT, ai_summary_en TEXT, fighters TEXT,
+    app_status TEXT
+);
+-- Hesap başına en son okunan gönderi kimliği (since_id).
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 """
 # Sonradan eklenen sütunlar; eski state.db'ye otomatik eklenir.
 NEW_COLUMNS = {
@@ -125,6 +135,61 @@ class Store:
             "SELECT MAX(COALESCE(posted_at, seen_at)) FROM items WHERE status='posted'"
         ).fetchone()
         return row[0] or 0
+
+    # ---------- X akışı
+    def get_kv(self, key):
+        row = self.db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_kv(self, key, value):
+        self.db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (key, value))
+        self.db.commit()
+
+    def add_tweets(self, tweets):
+        """Yeni okunan gönderileri LLM sırasına ekler (aynı kimlik ikinci kez eklenmez)."""
+        self.db.executemany(
+            "INSERT OR IGNORE INTO tweets (tweet_id, tweet_url, author_name, author_username, text, "
+            "created_at, media_type, media_url, seen_at, status) VALUES (?,?,?,?,?,?,?,?,?,'pending')",
+            [(t["tweet_id"], t["tweet_url"], t["author_name"], t["author_username"], t["text"],
+              t["created_at"], t["media_type"], t["media_url"], time.time()) for t in tweets],
+        )
+        self.db.commit()
+
+    def tweets_pending(self, limit):
+        rows = self.db.execute(
+            "SELECT * FROM tweets WHERE status='pending' ORDER BY created_at LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def set_tweet(self, tweet_id, status, result=None):
+        r = result or {}
+        self.db.execute(
+            "UPDATE tweets SET status=?, ai_title=?, ai_summary=?, ai_title_en=?, ai_summary_en=?, "
+            "fighters=? WHERE tweet_id=?",
+            (status, r.get("title"), r.get("summary"), r.get("title_en"), r.get("summary_en"),
+             json.dumps(r["fighters"], ensure_ascii=False) if "fighters" in r else None, tweet_id),
+        )
+        self.db.commit()
+
+    def recent_fighter_sets(self, minutes):
+        """Son N dakikada kabul edilen haber ve gönderilerin dövüşçü listeleri (küçük harf)."""
+        since = time.time() - minutes * 60
+        rows = self.db.execute(
+            f"SELECT fighters FROM items WHERE seen_at>? AND status IN {ACCEPTED} AND fighters IS NOT NULL "
+            "UNION ALL SELECT fighters FROM tweets WHERE seen_at>? AND status='ok' AND fighters IS NOT NULL",
+            (since, since),
+        )
+        sets = (frozenset(f.lower() for f in json.loads(r[0])) for r in rows)
+        return {s for s in sets if s}
+
+    def tweets_app_pending(self, limit):
+        rows = self.db.execute(
+            "SELECT * FROM tweets WHERE status='ok' AND app_status IS NULL ORDER BY created_at LIMIT ?",
+            (limit,))
+        return [dict(r) for r in rows]
+
+    def set_tweet_app_status(self, tweet_id, status):
+        self.db.execute("UPDATE tweets SET app_status=? WHERE tweet_id=?", (status, tweet_id))
+        self.db.commit()
 
     def image_hash_count(self, h):
         return self.db.execute("SELECT COUNT(*) FROM items WHERE image_hash=?", (h,)).fetchone()[0]
