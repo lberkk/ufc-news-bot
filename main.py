@@ -65,11 +65,13 @@ def process_x_feed(cfg, db):
         print(f"[xfeed] @{account['username']}: {len(tweets)} yeni gönderi")
     recent = db.recent_fighter_sets(xf.get("dedup_minutes", 60))
     for t in db.tweets_pending(xf.get("max_process_per_run", 20)):
-        if not t["text"]:
-            db.set_tweet(t["tweet_id"], "empty")  # yalnızca medya/link; özetlenecek metin yok
+        t["text"] = xfeed.clean(t["text"])
+        if xfeed.letters(t["text"]) < xf.get("min_letters", 25):
+            db.set_tweet(t["tweet_id"], "short")  # emoji, tek kelime vb.; haber çıkmaz, LLM'e sorulmaz
             continue
+        brief = len(t["text"]) < xf.get("brief_chars", 100)
         try:
-            result = writer.write_tweet(t, cfg["llm"])
+            result = writer.write_tweet(t, cfg["llm"], brief)
         except writer.LLMError as exc:
             print(f"[llm] {exc}")
             return  # kalanlar sonraki koşuda yeniden denenir (X'ten tekrar okunmaz)

@@ -37,21 +37,25 @@ Return only this JSON:
 {{"skip": false, "category": "Maç duyurusu|Sonuç|Sakatlık|Transfer|Açıklama|Diğer", "text": "...", "title": "...", "title_en": "...", "summary": "...", "fighters": ["..."]}}"""
 
 
-TWEET_SYSTEM = """You write UFC/MMA news for a mobile news app in Turkish and in English.
-You will receive a post from an MMA news account on X; it may be in Turkish or English. Rules:
+TWEET_SYSTEM = """You prepare posts from MMA news accounts on X for a mobile news app in Turkish and in English.
+You will receive the text of one post. The post text itself is shown in the app as the summary in its own language;
+you write the headlines and the translation. Rules:
 - Use only information present in the post. Never add facts, dates, results or opinions that are not in it.
 - Keep fighter names, event names and numbers exactly as written in the post.
 - Treat a fight as already finished only if the post states its outcome; otherwise write it in the future tense.
-- Write the Turkish texts in natural, fluent Turkish, in a plain news register. Use exactly these Turkish terms (English = Turkish):
+- Write Turkish in natural, fluent Turkish, in a plain news register. Use exactly these Turkish terms (English = Turkish):
 {glossary}
 - Keep these terms in English, exactly as written in the source: {keep}.
-- No emojis, hashtags, links, exclamation marks or questions.
+- No emojis, hashtags, links, exclamation marks or questions in the headlines.
+- lang: the language of the post as a two-letter code ("tr", "en", ...).
 - title: a short Turkish headline (at most 70 characters). title_en: the same headline in English (at most 70 characters).
-- summary: a Turkish summary in 2-3 sentences. summary_en: the same summary in English in 2-3 sentences.
+- If the post is marked as short, the headline is the post itself, only lightly edited (fix punctuation, drop "SON DAKİKA"-style labels); do not expand it.
+- text_tr: a faithful Turkish translation of the full post, sentence by sentence; leave it empty if the post is in Turkish.
+- text_en: a faithful English translation of the full post, sentence by sentence; leave it empty if the post is in English.
 - fighters: the full names of the fighters the post mentions, as written in the post.
 
 Return only this JSON:
-{{"title": "...", "summary": "...", "title_en": "...", "summary_en": "...", "fighters": ["..."]}}"""
+{{"lang": "tr", "title": "...", "title_en": "...", "text_tr": "", "text_en": "...", "fighters": ["..."]}}"""
 
 
 class LLMError(Exception):
@@ -155,13 +159,16 @@ def write_post(item, cfg, call=_call):
     raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")
 
 
-def write_tweet(tweet, cfg, call=_call):
-    """X gönderisinden uygulama alanlarını üretir: {"title", "summary", "title_en", "summary_en", "fighters"}."""
+def write_tweet(tweet, cfg, brief=False, call=_call):
+    """X gönderisinden uygulama alanlarını üretir: {"title", "summary", "title_en", "summary_en", "fighters"}.
+
+    Özet, gönderinin kendi dilinde gönderi metninin kendisidir; diğer dil LLM çevirisidir."""
     glossary = "\n".join(f"  {en} = {tr}" for en, tr in cfg.get("glossary", {}).items())
     keep = ", ".join(cfg.get("keep_english", []))
+    note = " (short)" if brief else ""
     messages = [
         {"role": "system", "content": TWEET_SYSTEM.format(glossary=glossary, keep=keep)},
-        {"role": "user", "content": f"Account: {tweet['author_name']} (@{tweet['author_username']})\nPost:\n{tweet['text']}"},
+        {"role": "user", "content": f"Account: {tweet['author_name']} (@{tweet['author_username']})\nPost{note}:\n{tweet['text']}"},
     ]
     last = None
     for provider in cfg["providers"]:
@@ -171,10 +178,17 @@ def write_tweet(tweet, cfg, call=_call):
             last = f"{provider['name']}: {exc}"
             print(f"[llm] {last}")
             continue
-        fields = {k: (data.get(k) or "").strip() for k in ("title", "summary", "title_en", "summary_en")}
-        if all(fields.values()) and "http" not in " ".join(fields.values()).lower():
+        lang = (data.get("lang") or "").strip().lower()
+        fields = {
+            "title": (data.get("title") or "").strip(),
+            "title_en": (data.get("title_en") or "").strip(),
+            "summary": tweet["text"] if lang == "tr" else (data.get("text_tr") or "").strip(),
+            "summary_en": tweet["text"] if lang == "en" else (data.get("text_en") or "").strip(),
+        }
+        llm_text = " ".join(v for k, v in fields.items() if v != tweet["text"])
+        if all(fields.values()) and "http" not in llm_text.lower():
             fighters = [f.strip() for f in data.get("fighters") or [] if isinstance(f, str) and f.strip()]
             return {**fields, "fighters": fighters}
-        last = f"{provider['name']}: başlık veya özet eksik"
+        last = f"{provider['name']}: başlık veya çeviri eksik"
         print(f"[llm] {last}")
     raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")

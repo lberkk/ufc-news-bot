@@ -11,10 +11,19 @@ from bot import publish
 API = "https://api.x.com/2"
 
 
-def _clean(text):
-    """t.co linklerini ve fazla boşlukları temizler."""
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]")
+
+
+def clean(text):
+    """t.co linklerini, emojileri ve fazla boşlukları temizler (satır sonları korunur)."""
     text = re.sub(r"https?://t\.co/\S+", "", text or "")
-    return re.sub(r"[ \t]+", " ", text).strip()
+    text = EMOJI.sub("", text)
+    lines = (re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def letters(text):
+    return sum(c.isalpha() for c in text or "")
 
 
 def _media(tweet, media_by_key):
@@ -61,7 +70,7 @@ def fetch(account, since_id, cfg, session=None):
             "tweet_url": f"https://x.com/{account['username']}/status/{t['id']}",
             "author_name": account["name"],
             "author_username": account["username"],
-            "text": _clean((t.get("note_tweet") or {}).get("text") or t.get("text")),
+            "text": clean((t.get("note_tweet") or {}).get("text") or t.get("text")),
             "created_at": created.timestamp(),
             "media_type": media_type,
             "media_url": media_url,

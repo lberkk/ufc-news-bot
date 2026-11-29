@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS items (
     image_hash TEXT, post_id TEXT
 );
 -- X hesaplarından okunan gönderiler (yalnızca uygulamaya gider).
--- status: pending (LLM bekliyor) | ok | duplicate | empty | error
+-- status: pending (LLM bekliyor) | ok | duplicate | short (çok kısa/içeriksiz) | error
 CREATE TABLE IF NOT EXISTS tweets (
     tweet_id TEXT PRIMARY KEY, tweet_url TEXT, author_name TEXT, author_username TEXT,
     text TEXT, created_at REAL, media_type TEXT, media_url TEXT, seen_at REAL, status TEXT,
