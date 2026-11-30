@@ -4,6 +4,7 @@
 Kullanıcı bilgisi (author_id expansion) istenmez; o da ayrıca ücretlidir. Hesap adı config'ten gelir.
 """
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from bot import publish
@@ -102,7 +103,32 @@ def fetch(account, since_id, cfg, session=None):
     return tweets, newest
 
 
-def is_duplicate(fighters, recent_sets):
-    """Aynı dövüşçü listesiyle yakın zamanda işlenmiş bir haber/gönderi varsa True."""
-    key = frozenset(f.lower() for f in fighters)
-    return bool(key) and key in recent_sets
+def _tokens(name):
+    """İsmin küçük harfli, aksansız, en az 3 harfli kelimeleri ("Georges St-Pierre" -> ["georges", "pierre"])."""
+    plain = unicodedata.normalize("NFKD", name.lower().replace("ı", "i"))
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return [w for w in re.split(r"[^a-z0-9]+", plain) if len(w) >= 3]
+
+
+def _word_match(a, b):
+    """Kelimeler aynı ya da biri diğerinin en az 4 harfli öneki ("volk" ~ "volkanovski")."""
+    short, long_ = sorted((a, b), key=len)
+    return a == b or (len(short) >= 4 and long_.startswith(short))
+
+
+def same_fighter(a, b):
+    """İki isim aynı dövüşçüyü gösteriyor mu? Tek kelimelik isim ("Ilia") diğerinin herhangi bir
+    kelimesiyle eşleşir; iki tam isimde birinin soyadı diğerinin bir kelimesiyle eşleşmeli
+    ("Topuria kardeşler" ~ "Ilia Topuria"; Jon Jones ile Jon Anik eşleşmez)."""
+    ta, tb = _tokens(a), _tokens(b)
+    if not ta or not tb:
+        return False
+    if len(ta) == 1 or len(tb) == 1:
+        return any(_word_match(x, y) for x in ta for y in tb)
+    return any(_word_match(ta[-1], y) for y in tb) or any(_word_match(x, tb[-1]) for x in ta)
+
+
+def candidates(fighters, recent):
+    """Yakın zamanda kabul edilmiş kayıtlardan en az bir ortak dövüşçüsü olanlar."""
+    return [r for r in recent
+            if any(same_fighter(f, g) for f in fighters for g in r["fighters"])]

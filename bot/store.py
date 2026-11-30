@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS items (
     image_hash TEXT, post_id TEXT
 );
 -- X hesaplarından okunan gönderiler (yalnızca uygulamaya gider).
--- status: pending (LLM bekliyor) | ok | duplicate | short (çok kısa/içeriksiz) | error
+-- status: pending (LLM bekliyor) | ok | duplicate | ad (reklam) | short (çok kısa/içeriksiz) | error
 CREATE TABLE IF NOT EXISTS tweets (
     tweet_id TEXT PRIMARY KEY, tweet_url TEXT, author_name TEXT, author_username TEXT,
     text TEXT, created_at REAL, media_type TEXT, media_url TEXT, seen_at REAL, status TEXT,
@@ -179,16 +179,18 @@ class Store:
         )
         self.db.commit()
 
-    def recent_fighter_sets(self, minutes):
-        """Son N dakikada kabul edilen haber ve gönderilerin dövüşçü listeleri (küçük harf)."""
+    def recent_for_dedup(self, minutes):
+        """Son N dakikada kabul edilen haber ve gönderiler: dövüşçüler, İngilizce başlık ve metin."""
         since = time.time() - minutes * 60
         rows = self.db.execute(
-            f"SELECT fighters FROM items WHERE seen_at>? AND status IN {ACCEPTED} AND fighters IS NOT NULL "
-            "UNION ALL SELECT fighters FROM tweets WHERE seen_at>? AND status='ok' AND fighters IS NOT NULL",
+            "SELECT fighters, ai_title_en, ai_summary_en FROM items "
+            f"WHERE seen_at>? AND status IN {ACCEPTED} AND fighters IS NOT NULL "
+            "UNION ALL SELECT fighters, ai_title_en, ai_summary_en FROM tweets "
+            "WHERE seen_at>? AND status='ok' AND fighters IS NOT NULL",
             (since, since),
         )
-        sets = (frozenset(f.lower() for f in json.loads(r[0])) for r in rows)
-        return {s for s in sets if s}
+        out = [{"fighters": json.loads(r[0]), "title_en": r[1] or "", "summary_en": r[2] or ""} for r in rows]
+        return [r for r in out if r["fighters"]]
 
     def tweets_app_pending(self, limit):
         """Uygulamaya gönderilecek gönderiler; hesabın kayıtlı profil fotoğrafıyla birlikte."""

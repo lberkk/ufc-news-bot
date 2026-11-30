@@ -81,7 +81,7 @@ def process_x_feed(cfg, db):
         if newest:
             db.set_kv(key, newest)
         print(f"[xfeed] @{account['username']}: {len(tweets)} yeni gönderi")
-    recent = db.recent_fighter_sets(xf.get("dedup_minutes", 60))
+    recent = db.recent_for_dedup(xf.get("dedup_minutes", 180))
     for t in db.tweets_pending(xf.get("max_process_per_run", 20)):
         t["text"] = xfeed.clean(t["text"])
         if xfeed.letters(t["text"]) < xf.get("min_letters", 25):
@@ -93,12 +93,18 @@ def process_x_feed(cfg, db):
         except writer.LLMError as exc:
             print(f"[llm] {exc}")
             return  # kalanlar sonraki koşuda yeniden denenir (X'ten tekrar okunmaz)
-        if xfeed.is_duplicate(result["fighters"], recent):
+        if result["ad"]:
+            db.set_tweet(t["tweet_id"], "ad", result)
+            print(f"[xfeed] reklam, elendi: {result['title'][:60]}")
+            continue
+        cands = xfeed.candidates(result["fighters"], recent)
+        if cands and writer.same_story(result, cands, cfg["llm"]):
             db.set_tweet(t["tweet_id"], "duplicate", result)
             print(f"[xfeed] tekrar, elendi: {result['title'][:60]}")
             continue
         db.set_tweet(t["tweet_id"], "ok", result)
-        recent.add(frozenset(f.lower() for f in result["fighters"]))
+        if result["fighters"]:
+            recent.append({k: result[k] for k in ("fighters", "title_en", "summary_en")})
         print(f"[xfeed] {result['title'][:80]}")
 
 

@@ -50,7 +50,7 @@ x_feed:
       name: Championship Rounds
   max_results: 20 # hesap başına koşuda okunacak en fazla gönderi (10-100)
   max_process_per_run: 20 # koşu başına LLM ile yazılacak en fazla gönderi
-  dedup_minutes: 60 # bu sürede aynı dövüşçülerle işlenmiş haber/gönderi varsa elenir
+  dedup_minutes: 180 # bu sürede aynı dövüşçüyle ve aynı bilgiyle işlenmiş haber/gönderi varsa elenir
   first_run_hours: 2 # ilk okumada geriye dönük bakılacak süre
   min_letters: 25 # metninde bundan az harf olan gönderi (emoji, "Bu akşam!") uygulamaya gitmez
   brief_chars: 100 # bundan kısa metinlerde başlık, metnin hafifçe düzeltilmiş hali olur

@@ -53,9 +53,12 @@ you write the headlines and the translation. Rules:
 - text_tr: a faithful Turkish translation of the full post, sentence by sentence; leave it empty if the post is in Turkish.
 - text_en: a faithful English translation of the full post, sentence by sentence; leave it empty if the post is in English.
 - fighters: the full names of the fighters the post mentions, as written in the post.
+- ad: true if the post is an advertisement or promotion rather than news: discount or campaign codes, subscription offers,
+  sponsored products, betting/odds promotions, giveaways, merchandise or the account promoting its own channels.
+  A post that reports news about a broadcaster or a deal (for example "S Sport will broadcast UFC") is news, not an ad.
 
 Return only this JSON:
-{{"lang": "tr", "title": "...", "title_en": "...", "text_tr": "", "text_en": "...", "fighters": ["..."]}}"""
+{{"lang": "tr", "title": "...", "title_en": "...", "text_tr": "", "text_en": "...", "fighters": ["..."], "ad": false}}"""
 
 
 class LLMError(Exception):
@@ -160,7 +163,7 @@ def write_post(item, cfg, call=_call):
 
 
 def write_tweet(tweet, cfg, brief=False, call=_call):
-    """X gönderisinden uygulama alanlarını üretir: {"title", "summary", "title_en", "summary_en", "fighters"}.
+    """X gönderisinden uygulama alanlarını üretir: {"title", "summary", "title_en", "summary_en", "fighters", "ad"}.
 
     Özet, gönderinin kendi dilinde gönderi metninin kendisidir; diğer dil LLM çevirisidir."""
     glossary = "\n".join(f"  {en} = {tr}" for en, tr in cfg.get("glossary", {}).items())
@@ -188,7 +191,37 @@ def write_tweet(tweet, cfg, brief=False, call=_call):
         llm_text = " ".join(v for k, v in fields.items() if v != tweet["text"])
         if all(fields.values()) and "http" not in llm_text.lower():
             fighters = [f.strip() for f in data.get("fighters") or [] if isinstance(f, str) and f.strip()]
-            return {**fields, "fighters": fighters}
+            return {**fields, "fighters": fighters, "ad": data.get("ad") is True}
         last = f"{provider['name']}: başlık veya çeviri eksik"
         print(f"[llm] {last}")
     raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")
+
+
+DEDUP_SYSTEM = """You check a news app for duplicate stories about MMA.
+You will receive a NEW post and a numbered list of EARLIER stories that mention at least one of the same fighters.
+Decide whether the NEW post reports the same information as any EARLIER story, even if worded differently or in another language.
+- duplicate=true: the NEW post gives the same fact, result, announcement or the same quote/statement as an earlier story, and adds nothing important.
+- duplicate=false: the NEW post gives different information, even if it is about the same fighter, the same event or the same interview (for example a different quote from the same interview).
+
+Return only this JSON:
+{"duplicate": true, "of": 1}"""
+
+
+def same_story(new, candidates, cfg, call=_call):
+    """Yeni gönderi, adaylardan biriyle aynı bilgiyi mi veriyor? Sağlayıcıların hepsi başarısızsa False
+    (gönderi kaybolmasın)."""
+    earlier = "\n\n".join(
+        f"{i}. {c['title_en']}\n{c['summary_en'][:600]}" for i, c in enumerate(candidates, 1))
+    messages = [
+        {"role": "system", "content": DEDUP_SYSTEM},
+        {"role": "user", "content": f"NEW:\n{new['title_en']}\n{new['summary_en'][:600]}\n\nEARLIER:\n{earlier}"},
+    ]
+    for provider in cfg["providers"]:
+        try:
+            data = _parse(call(provider, messages))
+        except (LLMError, ValueError, KeyError, requests.RequestException) as exc:
+            print(f"[llm] tekrar kontrolü, {provider['name']}: {exc}")
+            continue
+        return data.get("duplicate") is True
+    print("[llm] tekrar kontrolü yapılamadı; gönderi kabul edildi")
+    return False
