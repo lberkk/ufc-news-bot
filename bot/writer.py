@@ -48,8 +48,8 @@ you write the headlines and the translation. Rules:
 - Keep these terms in English, exactly as written in the source: {keep}.
 - No emojis, hashtags, links, exclamation marks or questions in the headlines.
 - lang: the language of the post as a two-letter code ("tr", "en", ...).
-- title: a short Turkish headline (at most 70 characters). title_en: the same headline in English (at most 70 characters).
-- If the post is marked as short, the headline is the post itself, only lightly edited (fix punctuation, drop "SON DAKİKA"-style labels); do not expand it.
+- title: a short headline in Turkish (at most 70 characters), even if the post is in another language. title_en: the same headline in English (at most 70 characters).
+- If the post is marked as short, the headline is the post itself, only lightly edited (fix punctuation, drop "SON DAKİKA"-style labels, drop hashtag signs); do not expand it. title is this headline in Turkish (translate it if the post is not in Turkish); title_en is it in English.
 - text_tr: a faithful Turkish translation of the full post, sentence by sentence; leave it empty if the post is in Turkish.
 - text_en: a faithful English translation of the full post, sentence by sentence; leave it empty if the post is in English.
 - fighters: the full names of the fighters the post mentions, as written in the post.
@@ -175,25 +175,40 @@ def write_tweet(tweet, cfg, brief=False, call=_call):
     ]
     last = None
     for provider in cfg["providers"]:
-        try:
-            data = _parse(call(provider, messages))
-        except (LLMError, ValueError, KeyError, requests.RequestException) as exc:
-            last = f"{provider['name']}: {exc}"
+        msgs = messages
+        for attempt in range(2):
+            try:
+                data = _parse(call(provider, msgs))
+            except (LLMError, ValueError, KeyError, requests.RequestException) as exc:
+                last = f"{provider['name']}: {exc}"
+                print(f"[llm] {last}")
+                break  # bu sağlayıcı çalışmıyor, sıradakine geç
+            lang = (data.get("lang") or "").strip().lower()
+            fields = {
+                "title": (data.get("title") or "").strip(),
+                "title_en": (data.get("title_en") or "").strip(),
+                "summary": tweet["text"] if lang == "tr" else (data.get("text_tr") or "").strip(),
+                "summary_en": tweet["text"] if lang == "en" else (data.get("text_en") or "").strip(),
+            }
+            llm_text = " ".join(v for k, v in fields.items() if v != tweet["text"])
+            # Türkçe olmayan gönderide Türkçe başlık İngilizce başlıkla aynıysa büyük ihtimalle çevrilmemiştir.
+            # Yalnızca ilk denemede itiraz edilir: "A vs B" gibi başlıklar iki dilde gerçekten aynı olabilir.
+            untranslated = (attempt == 0 and lang != "tr"
+                            and fields["title"].casefold() == fields["title_en"].casefold())
+            if all(fields.values()) and "http" not in llm_text.lower() and not untranslated:
+                fighters = [f.strip() for f in data.get("fighters") or [] if isinstance(f, str) and f.strip()]
+                return {**fields, "fighters": fighters, "ad": data.get("ad") is True}
+            if untranslated:
+                last = f"{provider['name']}: Türkçe başlık çevrilmemiş"
+                fix = "title must be in Turkish; it is currently the same as title_en. Translate it and return the same JSON format."
+            else:
+                last = f"{provider['name']}: başlık veya çeviri eksik"
+                fix = "A headline or translation is missing or contains a link. Fill all fields and return the same JSON format."
             print(f"[llm] {last}")
-            continue
-        lang = (data.get("lang") or "").strip().lower()
-        fields = {
-            "title": (data.get("title") or "").strip(),
-            "title_en": (data.get("title_en") or "").strip(),
-            "summary": tweet["text"] if lang == "tr" else (data.get("text_tr") or "").strip(),
-            "summary_en": tweet["text"] if lang == "en" else (data.get("text_en") or "").strip(),
-        }
-        llm_text = " ".join(v for k, v in fields.items() if v != tweet["text"])
-        if all(fields.values()) and "http" not in llm_text.lower():
-            fighters = [f.strip() for f in data.get("fighters") or [] if isinstance(f, str) and f.strip()]
-            return {**fields, "fighters": fighters, "ad": data.get("ad") is True}
-        last = f"{provider['name']}: başlık veya çeviri eksik"
-        print(f"[llm] {last}")
+            msgs = messages + [
+                {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
+                {"role": "user", "content": fix},
+            ]
     raise LLMError(f"Hiçbir sağlayıcı sonuç vermedi. Son hata: {last}")
 
 
