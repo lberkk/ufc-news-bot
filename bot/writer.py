@@ -44,7 +44,7 @@ you write the headlines and the translation. Rules:
 - Keep these terms in English, exactly as written in the source: {keep}.
 - No emojis, hashtags, links, exclamation marks or questions in the headlines.
 - lang: the language of the post as a two-letter code ("tr", "en", ...).
-- title: a short headline in Turkish (at most 70 characters), even if the post is in another language. title_en: the same headline in English (at most 70 characters).
+- title: a short headline in Turkish, even if the post is in another language. title_en: the same headline in English.
 - If the post is marked as short, the headline is the post itself, only lightly edited (fix punctuation, drop "SON DAKİKA"-style labels, drop hashtag signs); do not expand it. title is this headline in Turkish (translate it if the post is not in Turkish); title_en is it in English.
 - text_tr: a faithful Turkish translation of the full post, sentence by sentence; leave it empty if the post is in Turkish.
 - text_en: a faithful English translation of the full post, sentence by sentence; leave it empty if the post is in English.
