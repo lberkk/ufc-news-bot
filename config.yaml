@@ -29,7 +29,7 @@ exclude_keywords:
   - live stream
   - live blog
 
-# Clinch uygulaması: filtreden geçen her yeni haber X kısıtlarından bağımsız gönderilir.
+# Clinch uygulaması: yalnızca X akışındaki (x_feed) kabul edilen gönderiler gönderilir; RSS haberleri gitmez.
 # Adres ve anahtar GitHub secret'larından gelir (CLINCH_API_URL, CLINCH_API_KEY).
 clinch:
   send_per_run: 20

@@ -80,10 +80,6 @@ class Store:
         )
         self.db.commit()
 
-    def set_app_status(self, link, status):
-        self.db.execute("UPDATE items SET app_status=? WHERE link=?", (status, link))
-        self.db.commit()
-
     def set_video(self, link, video_url):
         self.db.execute("UPDATE items SET video_url=? WHERE link=?", (video_url, link))
         self.db.commit()
@@ -113,16 +109,6 @@ class Store:
             # Videolu haberler Telegram üzerinden elle paylaşılır; bot X'e ayrıca atmaz.
             f"WHERE status='queued' AND video_url IS NULL AND COALESCE(published, seen_at)>=? ORDER BY COALESCE(published, seen_at) {order}",
             (since,),
-        )
-        return [dict(r) for r in rows]
-
-    def app_pending(self, limit):
-        """Uygulamaya gönderilmeyi bekleyen, alanları dolu haberler (eskiden yeniye)."""
-        rows = self.db.execute(
-            "SELECT link, source, image_url, category, ai_title, ai_summary, ai_title_en, ai_summary_en, fighters, "
-            "COALESCE(published, seen_at) AS published FROM items "
-            f"WHERE status IN {ACCEPTED} AND ai_summary_en IS NOT NULL AND app_status IS NULL "
-            "ORDER BY COALESCE(published, seen_at) LIMIT ?", (limit,),
         )
         return [dict(r) for r in rows]
 
@@ -180,14 +166,12 @@ class Store:
         self.db.commit()
 
     def recent_for_dedup(self, minutes):
-        """Son N dakikada kabul edilen haber ve gönderiler: dövüşçüler, İngilizce başlık ve metin."""
+        """Son N dakikada kabul edilen X gönderileri: dövüşçüler, İngilizce başlık ve metin."""
         since = time.time() - minutes * 60
         rows = self.db.execute(
-            "SELECT fighters, ai_title_en, ai_summary_en FROM items "
-            f"WHERE seen_at>? AND status IN {ACCEPTED} AND fighters IS NOT NULL "
-            "UNION ALL SELECT fighters, ai_title_en, ai_summary_en FROM tweets "
+            "SELECT fighters, ai_title_en, ai_summary_en FROM tweets "
             "WHERE seen_at>? AND status='ok' AND fighters IS NOT NULL",
-            (since, since),
+            (since,),
         )
         out = [{"fighters": json.loads(r[0]), "title_en": r[1] or "", "summary_en": r[2] or ""} for r in rows]
         return [r for r in out if r["fighters"]]

@@ -1,4 +1,4 @@
-"""UFC haber botu: RSS -> filtre -> Türkçe haber -> Clinch uygulaması + X (veya drafts.md)."""
+"""UFC haber botu: RSS -> filtre -> Türkçe post -> X (veya drafts.md); X hesaplarının gönderileri -> Clinch uygulaması."""
 import sys
 import time
 from datetime import datetime
@@ -38,7 +38,7 @@ def process_new(cfg, db, fetched):
             continue
         images.find_url(item)
         db.record(item, "queued", result)
-        print(f"[yeni] {result['title'][:80]}")
+        print(f"[yeni] {result['text'].splitlines()[0][:80]}")
         tg = cfg.get("telegram", {})
         if tg.get("enabled"):
             video = xvideo.find_video(item.get("html"), tg.get("only_video", True))
@@ -127,25 +127,18 @@ def send_to_telegram(cfg, db):
 
 
 def send_to_app(cfg, db):
-    """Kabul edilen yeni haberleri uygulamaya gönderir."""
+    """Kabul edilen X gönderilerini uygulamaya gönderir (RSS haberleri uygulamaya gitmez)."""
     if not clinch.enabled():
         print("[clinch] CLINCH_API_URL / CLINCH_API_KEY tanımlı değil, uygulamaya gönderilmiyor.")
         return
-    sent = 0
-    for row in db.app_pending(cfg.get("clinch", {}).get("send_per_run", 20)):
-        status = clinch.send(row)
-        if status is None:
-            break  # sunucu hatası; kalanlar sonraki koşuda gönderilir
-        db.set_app_status(row["link"], status)
-        sent += status == "sent"
     tweets = 0
     for row in db.tweets_app_pending(cfg.get("clinch", {}).get("send_per_run", 20)):
         status = clinch.send_tweet(row)
         if status is None:
-            break
+            break  # sunucu hatası; kalanlar sonraki koşuda gönderilir
         db.set_tweet_app_status(row["tweet_id"], status)
         tweets += status == "sent"
-    print(f"[clinch] {sent} haber, {tweets} X gönderisi uygulamaya gönderildi.")
+    print(f"[clinch] {tweets} X gönderisi uygulamaya gönderildi.")
 
 
 def event_windows(cfg):
