@@ -14,6 +14,10 @@ BROWSER = {
     "Accept": "image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5",
 }
 MAX_BYTES = 5 * 1024 * 1024
+PROXIES = [  # sırayla denenir; adres şemasız ("host/yol") verilir
+    "https://i0.wp.com/{}",  # WordPress/Jetpack görsel CDN'i
+    "https://wsrv.nl/?url={}",
+]
 
 
 def _og_image(page_url):
@@ -48,6 +52,23 @@ def _download(url, referer):
         except Exception as exc:
             print(f"[image] görsel değil (deneme {i + 1}/{len(attempts)}): HTTP {r.status_code}, "
                   f"{r.headers.get('content-type')}, {len(r.content)} bayt, başı: {r.content[:80]!r} ({exc})")
+    return _via_proxy(url)
+
+
+def _via_proxy(url):
+    """Doğrudan indirme engellenince görseli herkese açık görsel proxy'leri üzerinden çeker;
+    istek farklı bir sunucudan gittiği için Cloudflare'in Actions IP engeline genelde takılmaz."""
+    bare = url.split("://", 1)[-1]
+    for proxy in PROXIES:
+        proxied = proxy.format(bare)
+        try:
+            r = requests.get(proxied, headers=UA, timeout=30)
+            img = Image.open(io.BytesIO(r.content))
+            img.load()
+            print(f"[image] proxy üzerinden indirildi: {proxied.split('/')[2]}")
+            return r.content, img
+        except Exception as exc:
+            print(f"[image] proxy başarısız ({proxied.split('/')[2]}): {exc}")
     return None, None
 
 
