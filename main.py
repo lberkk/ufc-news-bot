@@ -26,15 +26,21 @@ def process_new(cfg, db, fetched):
         if any(k in low for k in cfg["exclude_keywords"]):
             db.record(item, "filtered")
             continue
+        if db.similar(item["title"], cfg.get("similarity_window_hours", 48), cfg.get("similarity_threshold", 0.7)):
+            db.record(item, "duplicate")
+            print(f"[tekrar] benzer başlık, elendi: {item['title'][:70]}")
+            continue
         item["body"] = item.get("body") or feeds.fetch_article(item["link"])
         try:
-            result = writer.write_post(item, cfg["llm"])
+            result = writer.write_post(item, cfg["llm"], db.recent_posts())
         except writer.LLMError as exc:
             print(f"[llm] {exc}")
             return  # kota bitti veya servis yok; haber sonraki çalıştırmada yeniden denenir
         done += 1
         if result["status"] != "ok":
             db.record(item, result["status"])
+            if result["status"] == "duplicate":
+                print(f"[tekrar] LLM: yeni bilgi yok, elendi: {item['title'][:70]}")
             continue
         images.find_url(item)
         db.record(item, "queued", result)

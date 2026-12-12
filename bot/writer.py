@@ -23,14 +23,15 @@ You will receive the title, summary and text of an English news article. Rules:
 - Give judges' scores only together with who they favored; if unsure, state only the decision type.
 - Set skip=true if the article is not about the UFC or UFC fighters (skip PFL, Bellator, ONE and other promotions unless a UFC fighter or the UFC itself is central to the story).
 - Reaction and opinion articles: statements by current or former UFC fighters named in the article count as new facts. Write who said what, naming them, and do not restate the result. Set skip=true if the reactions or opinions are those of journalists, the site's staff, analysts or fans (columns, analysis pieces, staff roundtables).
-- When skip is true, leave text empty.
+- You also receive the posts this account published recently. Set duplicate=true if the article adds no new fact to what those posts already say (the same result, announcement or statement told again, e.g. a highlights or video page for a fight whose result was already posted). If it does add new facts, the post text covers only what is new and does not repeat what was already posted.
+- When skip or duplicate is true, leave text empty.
 
 Examples of the expected post style:
 - "Fighter A, UFC 400'de hafif sıklet kemeri için Fighter B ile karşılaşacak. Maç, 12 Aralık'taki etkinliğin ana karşılaşması olacak."
 - "Fighter C, dizinden sakatlandığı için cumartesi günkü maçından çekildi. UFC, yerine geçecek isim için arayışta."
 
 Return only this JSON:
-{{"skip": false, "category": "Maç duyurusu|Sonuç|Sakatlık|Transfer|Açıklama|Diğer", "text": "..."}}"""
+{{"skip": false, "duplicate": false, "category": "Maç duyurusu|Sonuç|Sakatlık|Transfer|Açıklama|Diğer", "text": "..."}}"""
 
 
 TWEET_SYSTEM = """You prepare posts from MMA news accounts on X for a mobile news app in Turkish and in English.
@@ -106,14 +107,16 @@ def _parse(raw):
     return json.loads(m.group(0), strict=False)
 
 
-def write_post(item, cfg, call=_call):
-    """Sonuç sözlüğü döner: {"status": "ok"|"skipped", "text", "category"}."""
+def write_post(item, cfg, recent=(), call=_call):
+    """Sonuç sözlüğü döner: {"status": "ok"|"skipped"|"duplicate", "text", "category"}.
+    recent: hesabın son postları; haber bunlara yeni bilgi eklemiyorsa "duplicate"."""
     limit = cfg["max_chars"]
     glossary = "\n".join(f"  {en} = {tr}" for en, tr in cfg.get("glossary", {}).items())
     keep = ", ".join(cfg.get("keep_english", []))
+    posted = "\n".join(f"- {p}" for p in recent) or "(none)"
     messages = [
         {"role": "system", "content": SYSTEM.format(limit=limit, glossary=glossary, keep=keep)},
-        {"role": "user", "content": f"Title: {item['title']}\nSummary: {item['summary']}\nArticle text:\n{item.get('body', '')}"},
+        {"role": "user", "content": f"Recently published posts:\n{posted}\n\nTitle: {item['title']}\nSummary: {item['summary']}\nArticle text:\n{item.get('body', '')}"},
     ]
     last = None
     for provider in cfg["providers"]:
@@ -126,6 +129,8 @@ def write_post(item, cfg, call=_call):
                 break  # bu sağlayıcı çalışmıyor, sıradakine geç
             if data.get("skip"):
                 return {"status": "skipped"}
+            if data.get("duplicate"):
+                return {"status": "duplicate"}
             text = (data.get("text") or "").strip()
             if text and len(text) <= limit and "http" not in text.lower():
                 return {"status": "ok", "text": text, "category": data.get("category") or "Diğer"}
