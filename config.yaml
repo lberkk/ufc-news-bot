@@ -1,9 +1,12 @@
 # Haber kaynakları. Her koşuda hepsi birlikte taranır ve haberler yayın saatine göre işlenir
 # (normal zamanda en yeni önce, etkinlik saatinde en eski önce); aynı haber iki kaynakta varsa
 # ilk işlenen paylaşılır, diğeri tekrar olarak elenir.
+# event_only: true olan kaynak yalnızca etkinlik aralığında (event_windows) okunur ve
+# yalnızca aralık başladıktan sonra yayımlanan haberleri alınır.
 feeds:
   - name: MMA Fighting
     url: https://www.mmafighting.com/rss/index.xml
+    event_only: true
   - name: Bloody Elbow
     url: https://bloodyelbow.com/feed/
 

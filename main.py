@@ -156,9 +156,28 @@ def event_windows(cfg):
     ]
 
 
+def current_event_window(cfg, now):
+    """Şu an içinde bulunulan etkinlik aralığı (başlangıç, bitiş); aralık dışındaysa None."""
+    return next(((s, e) for s, e in event_windows(cfg) if s <= now < e), None)
+
+
 def in_event_window(cfg, now):
     """Şu an config'teki etkinlik aralıklarından birinin içinde mi (TSİ)."""
-    return any(s <= now < e for s, e in event_windows(cfg))
+    return current_event_window(cfg, now) is not None
+
+
+def fetch_feeds(cfg):
+    """Feed'leri okur. event_only kaynaklar yalnızca etkinlik aralığında okunur ve yalnızca aralık
+    başladıktan sonra yayımlanan haberleri alınır (aralık açılınca eski haberler kuyruğu doldurmasın)."""
+    window = current_event_window(cfg, datetime.now(store.TZ))
+    active = [f for f in cfg["feeds"] if window or not f.get("event_only")]
+    fetched = feeds.fetch_all(active)
+    if not window:
+        return fetched
+    only = {f["name"] for f in active if f.get("event_only")}
+    start = window[0].timestamp()
+    return [(name, [i for i in items if i["published"] >= start] if name in only else items)
+            for name, items in fetched]
 
 
 def post_to_x(cfg, db):
@@ -205,7 +224,7 @@ def post_to_x(cfg, db):
 def main():
     cfg = yaml.safe_load(open("config.yaml", encoding="utf-8"))
     db = store.Store()
-    fetched = feeds.fetch_all(cfg["feeds"])
+    fetched = fetch_feeds(cfg)
     if not any(items for _, items in fetched):
         print("Hiçbir feed'den kayıt gelmedi.")
         sys.exit(1)
